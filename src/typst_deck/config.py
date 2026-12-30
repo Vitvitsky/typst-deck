@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 from typing import Literal
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -16,6 +17,9 @@ class Settings(BaseSettings):
     typst_bin: str = "typst"
     check_templates_on_start: bool = True      # фоновая проверка шаблонов при старте
     public_base_url: str = ""
+    bind_ip: str = "127.0.0.1"
+    auth_username: str = ""
+    auth_password: SecretStr = SecretStr("")
     llm_api_base: str = ""
     llm_api_key: str = ""
     llm_model: str = ""

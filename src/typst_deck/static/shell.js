@@ -55,6 +55,11 @@ export function mountShell({ active = "", deckId = null, defaultCollapsed = fals
 
   api("api/health").then((h) => {
     status.replaceChildren(el("span", { class: `sb-dot ${h.llm ? "ready" : "failed"}` }), el("span", { class: "sb-text" }, h.llm ? `Модель: ${h.model}` : "Модель не подключена"));
+    if (h.auth) {
+      const logout = el("button", { class: "sb-item quiet", type: "submit", title: "Выйти", "aria-label": "Выйти" },
+        el("span", { class: "sb-ico", "aria-hidden": "true" }, "↪"), el("span", { class: "sb-text" }, "Выйти"));
+      root.insertBefore(el("form", { method: "post", action: "logout" }, logout), status);
+    }
     status.title = h.llm ? `Подключена модель ${h.model}` : "Ключ модели не настроен";
   }).catch(() => {});
 }
