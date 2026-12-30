@@ -425,7 +425,13 @@ uv run --project ~/projects/typst-deck python -m typst_deck.templates <коре�
 
 Id шаблона — имя каталога, под которым реестр видит его корень.
 
-На сервере корень монтируется только на чтение, вторым корнем шаблонов:
+**Docker Compose.** Поместите каталог шаблона в `corp-templates/<id>/` рядом
+с `docker-compose.yml`. Проверьте, что `deck.typ` лежит прямо в этом каталоге.
+Compose монтирует `corp-templates/` в `/corp` только для чтения. Для шаблона
+из другого репозитория подключите его корень отдельным томом в `/corp/<id>`.
+Проверьте результат по [инструкции для стенда](operations.md#проверка-стенда).
+
+**Podman Quadlet.** В секции `[Container]` задайте второй корень шаблонов.
 
 ```ini
 # ~/stack/quadlet/typst-deck.container

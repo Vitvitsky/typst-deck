@@ -1,20 +1,49 @@
 # HTTP API
 
-Маршруты — `src/typst_deck/api/`; живая схема — `/docs` (FastAPI) на запущенном
-сервисе.
+## Доступ
 
-Для веб-интерфейса: `POST /api/uploads`, `GET /api/decks` (каталог), `POST /api/decks`
-(`template`, `skeleton` — собрать сначала каркас), `PATCH /api/decks/{id}` (название), `POST /api/decks/{id}/template`
-(смена шаблона с откатом при ошибке рендера), `DELETE /api/decks/{id}` (в корзину
-`data/trash/`), `POST …/uploads` (материалы из чата), `GET /api/templates`,
-`GET /api/templates/{id}/preview/{n}.svg`, `GET /api/templates/{id}/schema` (схема слайда с пределами шаблона — по ней панель проверяет длины до отправки), `GET /api/history`,
-`GET /api/decks/{id}`, `…/slides/{n}.svg`, `…/deck.pdf`, `…/deck.pptx`, `…/positions`,
-`PATCH …/slides/{sid}`, `POST …/slides`, `DELETE …/slides/{sid}`,
-`POST …/slides/{sid}/move`, `POST …/assets`, `GET …/assets/{asset}` (картинка колоды; SVG — в песочнице), `GET …/versions`,
-`POST …/revert`, `POST …/messages`, `POST …/fill` (наполнить каркас), `GET …/chat`,
-`GET /api/jobs/{id}`.
+Откройте `/docs` на запущенном сервисе для просмотра схем. Если включена
+[авторизация](../README.md#авторизация), сначала войдите в браузере.
+Для программного клиента порядок такой.
 
-Для чат-бота (синхронные, ждут генерацию до `wait_seconds`):
+1. Отправьте `POST /login` с полями `username` и `password` в формате
+   `application/x-www-form-urlencoded`. Успешный ответ — HTTP 303.
+2. Сохраните cookie `typst_deck_session` и передавайте её в том же сеансе
+   при вызовах API и скачивании файлов. Сессия действует до 12 часов.
+3. Завершите работу через `POST /logout`. При HTTP 401 войдите повторно.
+   После десяти неудачных попыток за минуту вход временно отвечает 429.
+
+Без сессии при включённой защите `GET /api/health` отвечает `{"ok":true}`.
+После входа доступны статус модели, шаблоны и счётчик токенов.
+
+## Первый запрос без модели
+
+Пример для локального [запуска через Compose](../README.md#быстрый-старт)
+с пустыми настройками входа. Для защищённого сервера используйте клиент
+с действующей сессией. Запрос создаёт презентацию с одним слайдом.
+
+```sh
+curl -fsS http://127.0.0.1:8091/api/agent/render_deck \
+  -H 'Content-Type: application/json' \
+  -d '{"template":"default","deck":{"title":"Проверка","slides":[{"type":"title","title":"Проверка сервиса"}]}}'
+```
+
+Ожидайте `status: "ready"`. Откройте `edit_url` для правки или `pdf_url`
+для скачивания. У встроенного шаблона `default` поле `pptx_url` равно `null`.
+
+## Агентское API
+
+| Задача | Вызов |
+|---|---|
+| Создать презентацию по описанию и файлам | `create_deck` |
+| Изменить существующую колоду по инструкции | `revise_deck` |
+| Заполнить согласованный каркас | `fill_deck` |
+| Собрать готовые слайды без модели | `render_deck` |
+
+Первые три операции ждут результата до `wait_seconds` (по умолчанию 180,
+допустимо от 0 до 600). Если статус остался `generating`, опрашивайте
+`GET /api/agent/decks/{deck_id}` до `ready` или `failed`. При ошибке
+проверьте `last_error`. Повторный `create_deck` создаст другую колоду.
 
 ```
 POST /api/agent/create_deck  {brief, files: [{name, content_base64}], template, skeleton, wait_seconds}
@@ -48,8 +77,6 @@ id шаблона (`GET /api/templates`), по умолчанию `default`; с�
 шаблона (`slots`) проверяются строго, когда сама колода прошла проверку
 модели. Провал рендера — 500 `render` с выводом typst.
 
-MCP-обёртка поверх этих вызовов — следующий шаг.
-
 `pptx_url` — редактируемый PPTX на PowerPoint-мастере шаблона; `null`, если у
 шаблона мастера нет (`docs/template-contract.md`, раздел «PowerPoint-мастер»).
 Файл собирается на каждый запрос и колоду не меняет.
@@ -72,3 +99,26 @@ MCP-обёртка поверх этих вызовов — следующий �
 слайдов, задача завершается со статусом `failed` без сохранения правок. `GET /api/decks/{id}`
 и агентский ответ содержат `skeleton` и `placeholder_count`; `pptx_url` у
 каркаса `null`.
+
+## Веб-интерфейс
+
+| Операция | Метод и путь |
+|---|---|
+| Загрузить материалы и начать генерацию | `POST /api/uploads`, затем `POST /api/decks` с `brief`, `upload_ids`, `template` и `skeleton` |
+| Проверить фоновую задачу | `GET /api/jobs/{job_id}`. Статусы задачи — `queued`, `running`, `done`, `failed` |
+| Открыть список презентаций или историю | `GET /api/decks`, `GET /api/history` |
+| Выбрать шаблон, посмотреть схему и превью | `GET /api/templates`, `GET /api/templates/{id}/schema`, `GET /api/templates/{id}/preview/{n}.svg` |
+
+В таблице ниже пути указаны относительно `/api/decks/{deck_id}`.
+`POST /api/decks` возвращает `deck_id` и `job_id` с HTTP 202.
+
+| Операция | Метод и относительный путь |
+|---|---|
+| Открыть, переименовать, переместить в корзину | `GET`, `PATCH`, `DELETE` по базовому пути |
+| Сменить шаблон с откатом при ошибке | `POST /template` |
+| Загрузить материалы, отправить сообщение, наполнить каркас, прочитать чат | `POST /uploads`, `POST /messages`, `POST /fill`, `GET /chat` |
+| Посмотреть слайд и координаты полей | `GET /slides/{n}.svg`, `GET /positions` |
+| Добавить, изменить, удалить или переместить слайд | `POST /slides`, `PATCH /slides/{slide_id}`, `DELETE /slides/{slide_id}`, `POST /slides/{slide_id}/move` |
+| Добавить и получить изображение | `POST /assets`, `GET /assets/{asset}` |
+| Посмотреть версии и восстановить выбранную | `GET /versions`, `POST /revert` |
+| Скачать файл | `GET /deck.pdf`, `GET /deck.pptx` |
