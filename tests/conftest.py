@@ -160,7 +160,7 @@ def png_bytes() -> bytes:
 def settings(tmp_path):
     from typst_deck.config import Settings
 
-    return Settings(data_dir=tmp_path / "data", template_dir=TEMPLATE_DIR, templates_dir=str(ROOT / "templates"),
+    return Settings(_env_file=None, data_dir=tmp_path / "data", template_dir=TEMPLATE_DIR, templates_dir=str(ROOT / "templates"),
                     public_base_url="http://t", llm_model="deepseek-chat", check_templates_on_start=False)
 
 
@@ -204,7 +204,7 @@ def tight_settings(tmp_path):
         "slots": {"title": {"title": {"max": 60}, "subtitle": {"lines": 2}},
                   "image": {"bullets": {"count": 3}}},
     }, ensure_ascii=False))
-    return Settings(data_dir=tmp_path / "data", template_dir=TEMPLATE_DIR, templates_dir=str(root),
+    return Settings(_env_file=None, data_dir=tmp_path / "data", template_dir=TEMPLATE_DIR, templates_dir=str(root),
                     public_base_url="http://t", llm_model="deepseek-chat", check_templates_on_start=False)
 
 
@@ -227,7 +227,7 @@ def pptx_settings(tmp_path):
 
     root = tmp_path / "templates"
     make_pptx_template(root, "withpptx")
-    return Settings(data_dir=tmp_path / "data", template_dir=TEMPLATE_DIR, templates_dir=str(root),
+    return Settings(_env_file=None, data_dir=tmp_path / "data", template_dir=TEMPLATE_DIR, templates_dir=str(root),
                     public_base_url="http://t", llm_model="deepseek-chat", check_templates_on_start=False)
 
 

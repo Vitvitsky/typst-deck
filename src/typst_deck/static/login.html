@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Вход · typst-deck</title>
+<style>
+* { box-sizing:border-box }
+body { margin:0; min-height:100dvh; display:grid; place-items:center; background:#f3f4f6; color:#1b2430; font:15px/1.45 system-ui,sans-serif; padding:16px }
+main { width:min(100%,390px); padding:32px; border:1px solid #e3e6ea; background:white; border-radius:12px; box-shadow:0 8px 24px #1018280d }
+header { display:flex; align-items:center; gap:9px; font-weight:600 }
+svg { color:#2f5f92 }
+h1 { font-size:24px; margin:26px 0 20px; letter-spacing:-.5px }
+label { display:block; font-size:14px; font-weight:500; margin:16px 0 6px }
+input,button { width:100%; font:inherit; border:1px solid #cbd1da; padding:10px 12px; border-radius:6px; background:white }
+button { margin-top:24px; background:#2f5f92; color:white; border:0; cursor:pointer; font-weight:600 }
+button:hover { background:#244c77 }
+:focus-visible { outline:2px solid #2f5f92; outline-offset:2px }
+p { color:#b42318; margin:14px 0 0; font-size:14px }
+p:empty { display:none }
+</style>
+</head>
+<body>
+<main>
+<header><svg width="28" height="28" viewBox="0 0 28 28" fill="none" aria-hidden="true"><rect width="28" height="28" rx="6" fill="currentColor"/><path d="M5 10v11h15M9 7h14v11H9zM12 14l3-3 2 2 3-3" stroke="white" stroke-width="1.6" stroke-linejoin="round"/></svg>typst-deck</header>
+<h1>Вход в редактор</h1>
+<form method="post">
+<label for="username">Логин</label>
+<input id="username" name="username" autocomplete="username" required autofocus>
+<label for="password">Пароль</label>
+<input id="password" name="password" type="password" autocomplete="current-password" required>
+<p role="alert"><!-- error --></p>
+<button type="submit">Войти</button>
+</form>
+</main>
+</body>
+</html>

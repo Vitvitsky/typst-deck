@@ -8,6 +8,11 @@ export async function api(path, opts = {}) {
     delete init.json;
   }
   const r = await fetch(path, init);
+  if (r.status === 401) {
+    // Сервер покажет форму входа и вернёт на текущую страницу.
+    window.location.reload();
+    throw new Error("Сессия истекла. Войдите снова.");
+  }
   if (r.status === 204) return null;
   const ct = r.headers.get("content-type") || "";
   const data = ct.includes("json") ? await r.json() : await r.text();

@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from .api import agent as agent_api
 from .api import decks, history, templates, uploads
 from .api import jobs as jobs_api
+from .auth import install_auth
 from .config import Settings, get_settings
 from .jobs import JobRegistry
 from .llm.client import LLM, OpenAICompatLLM
@@ -49,6 +50,7 @@ def create_app(settings: Settings | None = None, llm: LLM | None | object = _UNS
             if settings.llm_api_key else None
         )
     app = FastAPI(title="typst-deck")
+    install_auth(app, settings)
     store = DeckStore(settings.data_dir)
     jobs = JobRegistry()
     app.state.settings, app.state.store, app.state.jobs, app.state.llm = settings, store, jobs, llm
@@ -85,7 +87,7 @@ def create_app(settings: Settings | None = None, llm: LLM | None | object = _UNS
     @app.get("/api/health")
     async def health():
         meter = app.state.service.meter
-        return {"ok": True, "llm": llm is not None,
+        return {"ok": True, "auth": bool(settings.auth_username), "llm": llm is not None,
                 "model": settings.llm_model if llm is not None else None,
                 "tokens": meter.public(), "since": meter.since.isoformat(),
                 "templates": app.state.service.templates_health()}
