@@ -5,3 +5,9 @@ docs
 tests
 **/__pycache__
 *.pdf
+
+corp-templates
+templates/lmru-hr
+build.tmp
+.env
+.env.*.local

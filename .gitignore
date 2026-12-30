@@ -2,6 +2,7 @@ __pycache__/
 *.pyc
 .venv/
 .env
+.env.*.local
 data/
 build.tmp/
 *.pdf
@@ -11,3 +12,7 @@ graphify-out/
 
 # рабочий каталог исполнения планов (ledger, брифы, отчёты ревью)
 .superpowers/
+
+# Локальные корпоративные шаблоны (ADR 0011)
+/corp-templates/
+/templates/lmru-hr/
