@@ -198,6 +198,7 @@ def tight_settings(tmp_path):
     tight = root / "tight"
     tight.mkdir(parents=True)
     sh.copy(TEMPLATE_DIR / "deck.typ", tight / "deck.typ")
+    sh.copy(TEMPLATE_DIR / "theme.json", tight / "theme.json")
     (tight / "template.json").write_text(json.dumps({
         "name": "Тесный",
         "slots": {"title": {"title": {"max": 60}, "subtitle": {"lines": 2}},

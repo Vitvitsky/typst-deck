@@ -15,11 +15,16 @@
 ```
 
 - `src/typst_deck/model.py` — Pydantic-модель слайдов и колоды, патчи.
+- `placeholder: true` — слайд каркаса: тип и id сохранены, обязательные данные
+  могут быть пустыми; шаблон рисует заглушку, а как только данных хватает,
+  флаг снимается сам ([ADR 0026](adr/0026-slide-skeleton-placeholders.md)).
 - `render.py` — `deck.typ` из модели, `typst compile`, координаты полей.
 - `pptx.py` — PPTX на мастере шаблона из той же модели
   ([ADR 0014](adr/0014-pptx-on-template-master.md), [0023](adr/0023-typst-and-pptx-both.md));
   `charts.py` — правило ориентации столбцов `charts.columns` из `template.json`,
   одно для PDF и PPTX ([ADR 0024](adr/0024-bar-orientation-rule.md)).
+- `theme.py` — необязательный `theme.json` шаблона: именованные цвета, которые
+  читает Typst, и ссылки `$имя` в `pptx.json` ([ADR 0025](adr/0025-theme-tokens.md)).
 - `store.py` — колоды на диске: `data/decks/<id>/` с версиями, ассетами,
   загрузками и чатом.
 - `llm/` — клиент (tool calling и запасной JSON-режим), инструменты, цикл
@@ -30,7 +35,7 @@
   `docs/design/2026-09-08-ux-journeys.md`.
 - `template/` — шаблон по умолчанию (id `default`); дополнительные шаблоны
   живут в корнях `<корень>/<id>/deck.typ` с тем же контрактом и необязательным
-  `template.json` (`name`, `description`); корней несколько (`TEMPLATES_DIR`,
+  `template.json` (`name`, `description`, `theme`); корней несколько (`TEMPLATES_DIR`,
   через `:`), при совпадении id побеждает первый. Каталог без `deck.typ`
   пропускается с предупреждением в логе. Колода хранит `template`, выбор
   на форме создания, смена — эндпоинтом или инструментом `set_template`.

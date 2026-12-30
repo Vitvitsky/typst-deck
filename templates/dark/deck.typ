@@ -4,19 +4,21 @@
 // параметры приходят как content (обёрнуты сервисом в маркер поля),
 // data/labels/series — сырые массивы. Пакеты @preview не используются.
 
-#let accent = rgb("#d97a2b")
-#let ink = rgb("#f3f4f6")
-#let muted = rgb("#b5bcc7")
-#let negative = rgb("#e5534b") // падение на графиках: читается иначе, чем рост
-// своя палитра, не как у эталона: accent здесь оранжевый, и второй цвет
-// эталонной палитры (#e07a1f) почти с ним сливается на тёмном фоне — группа
+// Цвета — из файла оформления шаблона (theme.json): те же имена читает pptx.json.
+// Своя палитра, не как у эталона: accent здесь оранжевый, и второй цвет
+// эталонной палитры почти с ним сливается на тёмном фоне — группа
 // столбцов/линий получала бы два неотличимых оранжевых. Остальные три цвета
-// подобраны на контраст друг с другом и с #161b22.
-#let palette = (accent, rgb("#4aa3df"), rgb("#2f9e6f"), rgb("#b07cc6"))
+// подобраны на контраст друг с другом и с фоном.
+#let theme = json("theme.json")
+#let accent = rgb(theme.colors.accent)
+#let ink = rgb(theme.colors.ink)
+#let muted = rgb(theme.colors.muted)
+#let negative = rgb(theme.colors.negative) // падение на графиках: читается иначе, чем рост
+#let palette = theme.colors.palette.map(rgb)
 // Бумага страницы. Объявлена палитрой, а не подразумевается белой: общая часть
 // шаблонов красит ею заливки таблицы и заглушки видео (tint ниже), и без неё
 // тёмный шаблон снова получил бы светлые серые с потолка.
-#let paper = rgb("#161b22")
+#let paper = rgb(theme.colors.paper)
 
 // Страница слайда: тело обрезается по границам, переполнение не создаёт
 // вторую страницу (контракт «одна функция — одна страница»).
@@ -90,6 +92,20 @@
 // 12.29:1 на светлом, повторяя прежний светлый серый почти в точности.
 #let tint(k) = color.mix((ink, k), (paper, 100% - k), space: rgb)
 
+// Заглушка каркаса: слайд сохраняет свой тип, но обязательные данные ещё пусты.
+// Служебный текст намеренно нейтральный — его заменят реальные данные после
+// наполнения; шаблон лишь показывает, где будет содержимое.
+#let placeholder-box(label, height: 5cm) = block(
+  width: 100%,
+  height: height,
+  fill: tint(5%),
+  stroke: 0.7pt + tint(28%),
+  radius: 4pt,
+  inset: 8pt,
+)[
+  #align(center + horizon, text(fill: muted, size: 10pt, weight: "bold", label))
+]
+
 // Готовый список тезисов по месту: тот же приём, что у agenda/comparison —
 // кандидаты от крупного к мелкому, берём первый, что уложился в бюджет, иначе
 // последний. Список приходит от сервиса уже собранным (он обёрнут в маркер
@@ -161,6 +177,9 @@
 // который не превышает бюджет; последний (самый убористый) — если не влез и он.
 #let slide-agenda(title: none, items: ()) = slide[
   #heading-block(title)
+  #if items.len() == 0 [
+    #placeholder-box("Повестка")
+  ] else [
   #layout(full-sz => context {
     let budget = body-bottom - here().position().y
     let steps = ((11pt, 0.45em), (10pt, 0.38em), (9pt, 0.3em), (8pt, 0.22em), (7pt, 0.18em))
@@ -177,6 +196,7 @@
     }
     body-area(render(pick))
   })
+  ]
 ]
 
 // Единственный тяжёлый по телу тип, у которого подгонки не было вовсе: шесть
@@ -184,25 +204,40 @@
 // clip: true молча. Теперь — тем же fit-bullets, что и у остальных.
 #let slide-text(title: none, bullets: none) = slide[
   #heading-block(title)
-  #layout(full-sz => context {
-    let budget = body-bottom - here().position().y
-    body-area[#if bullets != none { fit-bullets(full-sz.width, budget, bullets) }]
-  })
+  #if bullets == none [
+    #placeholder-box("Тезисы")
+  ] else [
+    #layout(full-sz => context {
+      let budget = body-bottom - here().position().y
+      body-area(fit-bullets(full-sz.width, budget, bullets))
+    })
+  ]
 ]
 
 #let slide-image(title: none, bullets: none, image: none, image-size: "medium", caption: none) = slide[
   #heading-block(title)
   #layout(full-sz => context {
     let budget = body-bottom - here().position().y
-    // Запасной вид без картинки: модель её требует, но render.py всё ещё
-    // печатает image: none, когда файла ассета нет. Сетка резервировала бы
-    // 30–55 % ширины под пустой бокс и ставила подпись рядом с ничем — вместо
-    // этого тезисы растекаются на всю полосу, как было до смены набора типов.
+    // Без картинки (каркас image или пропал ассет) рисуем заглушку кадра:
+    // слайд сохраняет задуманный тип, а тезисы остаются рядом, в своей колонке.
     if image == none {
-      body-area[
-        #if bullets != none { fit-bullets(full-sz.width, budget, bullets) }
-        #if caption != none { v(2pt); text(size: 8pt, fill: muted, caption) }
-      ]
+      let img-frac = (small: 0.30, medium: 0.42, large: 0.55).at(image-size)
+      let gap = 0.6cm
+      let text-w = full-sz.width - img-frac * full-sz.width - gap
+      let frame = grid(
+        rows: (1fr, auto), row-gutter: 2pt,
+        placeholder-box("Картинка", height: 100%),
+        if caption != none { text(size: 8pt, fill: muted, caption) } else { [] },
+      )
+      if bullets == none {
+        body-area(block(width: 100%, height: budget, frame))
+      } else {
+        body-area(grid(
+          columns: (1fr, img-frac * 100%), column-gutter: gap,
+          fit-bullets(text-w, budget, bullets),
+          block(width: 100%, height: budget, frame),
+        ))
+      }
     } else {
       let img-frac = (small: 0.30, medium: 0.42, large: 0.55).at(image-size)
       let gap = 0.6cm
@@ -235,6 +270,9 @@
 // на потолке модели (3 блока по 300 знаков) терял последние строки всех трёх.
 #let slide-columns(title: none, blocks: ()) = slide[
   #heading-block(title)
+  #if blocks.len() == 0 [
+    #placeholder-box("Блоки текста")
+  ] else [
   #layout(full-sz => context {
     let budget = body-bottom - here().position().y
     let gap = 0.6cm
@@ -243,7 +281,7 @@
       let (hs, ts) = step
       [
         #if b.heading != none { text(size: hs, weight: "bold", b.heading); v(0.2cm) }
-        #text(size: ts, b.text)
+        #if b.text != none { text(size: ts, b.text) } else { text(size: ts, fill: muted, "—") }
       ]
     }
     let steps = ((11pt, 9.5pt), (10pt, 8.5pt), (9pt, 7.5pt), (8pt, 6.5pt), (7pt, 6pt), (6pt, 5.5pt))
@@ -261,6 +299,7 @@
       ..blocks.map(b => block-body(b, pick)),
     ))
   })
+  ]
 ]
 
 // Обе колонки на одном кегле, иначе разные объёмы тезисов дали бы разные
@@ -276,7 +315,7 @@
       [
         #if side.heading != none { text(weight: "bold", fill: accent, side.heading); v(0.2cm) }
         // bullets приходит массивом маркеров (не готовым list()) — оборачиваем сами
-        #if side.bullets != none { text(size: size, list(spacing: spacing, ..side.bullets)) }
+        #if side.bullets != none { text(size: size, list(spacing: spacing, ..side.bullets)) } else { placeholder-box("Пункты", height: 3cm) }
       ]
     }
     let steps = ((9.5pt, 0.35em), (8.5pt, 0.28em), (7.5pt, 0.22em), (6.5pt, 0.16em),
@@ -299,10 +338,14 @@
 ]
 
 #let slide-quote(text: none, author: none) = slide[
-  #v(1fr)
-  #if text != none { fit-text(3.2cm, (20pt, 17pt, 14pt), text, weight: "bold") }
-  #if author != none { v(0.4cm); std.text(size: 10pt, fill: muted, author) }
-  #v(1fr)
+  #if text == none [
+    #align(center + horizon, placeholder-box("Цитата"))
+  ] else [
+    #v(1fr)
+    #fit-text(3.2cm, (20pt, 17pt, 14pt), text, weight: "bold")
+    #if author != none { v(0.4cm); std.text(size: 10pt, fill: muted, author) }
+    #v(1fr)
+  ]
 ]
 
 // Столбчатая диаграмма со знаком: общая нулевая линия, подписи категорий —
@@ -316,6 +359,9 @@
 // slide-chart уменьшает её, когда сверху уже стоит легенда (иначе подписи
 // категорий под графиком обрезаются клипом body-area).
 #let bars(labels, series, unit, height: 3.4cm) = {
+  if labels.len() == 0 or series.len() == 0 {
+    return placeholder-box("График", height: height)
+  }
   let all = series.map(s => s.values).flatten()
   let hi = calc.max(0, ..all)
   let lo = calc.min(0, ..all)
@@ -400,6 +446,9 @@
 // цвет ряда — из общей палитры. height — как в bars(): убавляется слайдом,
 // когда сверху рисуется легенда.
 #let lines(labels, series, height: 3.4cm) = {
+  if labels.len() == 0 or series.len() == 0 {
+    return placeholder-box("График", height: height)
+  }
   let all = series.map(s => s.values).flatten()
   let hi = calc.max(1, ..all)
   let lo = calc.min(0, ..all)
@@ -628,11 +677,18 @@
 // нижнюю дельту.
 #let slide-metrics(title: none, items: ()) = slide[
   #heading-block(title)
+  #if items.len() == 0 [
+    #placeholder-box("Показатели")
+  ] else [
   #layout(full-sz => context {
     let budget = body-bottom - here().position().y
     let gap = 0.5cm
     let cols = items.map(_ => 1fr)
-    let value-cell(m, vs) = text(size: vs, weight: "bold", m.value)
+    let value-cell(m, vs) = if m.value == none or m.value == "" {
+      text(size: vs, fill: muted, "—")
+    } else {
+      text(size: vs, weight: "bold", m.value)
+    }
     let label-cell(m, ls) = if m.label != none { text(size: ls, fill: muted, m.label) } else { [] }
     let delta-cell(m, ds) = if m.delta != none {
       text(size: ds, fill: if m.trend == "down" { negative } else if m.trend == "up" { accent } else { muted }, m.delta)
@@ -656,6 +712,7 @@
     }
     body-area(build(pick))
   })
+  ]
 ]
 
 // Кегль и поля ячеек — по месту: восемь строк по шесть ячеек (потолок модели)
@@ -664,6 +721,9 @@
 // он весит не меньше самого текста.
 #let slide-table(title: none, header: (), rows: (), numeric: ()) = slide[
   #heading-block(title)
+  #if header.len() == 0 [
+    #placeholder-box("Таблица")
+  ] else [
   #layout(full-sz => context {
     let budget = body-bottom - here().position().y
     let build(step) = {
@@ -689,6 +749,7 @@
     }
     body-area(build(pick))
   })
+  ]
 ]
 
 // Высота кадров — из оставшейся полосы, а не константами 1.7/3.6 см: при
@@ -697,6 +758,9 @@
 // заранее нельзя, см. оговорку у fit-bullets.
 #let slide-gallery(title: none, images: ()) = slide[
   #heading-block(title)
+  #if images.len() == 0 [
+    #placeholder-box("Галерея")
+  ] else [
   #layout(full-sz => context {
     let budget = body-bottom - here().position().y
     let two-rows = images.len() == 4
@@ -713,6 +777,7 @@
       ..images.map(cell),
     ))
   })
+  ]
 ]
 
 // Кадр — в оставшуюся полосу, а не жёсткие 3.6 см: подпись под ним уходила

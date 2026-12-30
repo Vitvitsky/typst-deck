@@ -37,7 +37,7 @@ function render() {
           el("a", { class: "btn sm primary", href: `d/${d.id}` }, "Открыть"),
           // PDF собирается по запросу, в том числе без готовых превью
           d.slide_count ? el("a", { class: "btn sm", href: `api/decks/${d.id}/deck.pdf`, download: true }, "PDF") : null,
-          d.pptx && d.slide_count ? el("a", { class: "btn sm", href: `api/decks/${d.id}/deck.pptx`, download: true }, "PPTX") : null,
+          d.pptx && d.slide_count && !d.skeleton ? el("a", { class: "btn sm", href: `api/decks/${d.id}/deck.pptx`, download: true }, "PPTX") : null,
           el("span", { class: "sp" }), del)));
   }));
 }

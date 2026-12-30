@@ -26,6 +26,7 @@ from .model import CELL_MAX, SIDE_CAPTION_MAX, Deck
 from .pptx import MappingError, export_pptx, load_mapping
 from .render import CompileError, CompileResult, compile_deck, resolve_fonts
 from .slots import clamp, field_kind
+from .theme import ThemeError, load_theme
 
 # Образец: по слайду каждого типа в порядке SLIDE_TYPES. Им же рисуются превью
 # шаблонов в интерфейсе, поэтому картинки кладутся рядом (write_sample_assets).
@@ -414,6 +415,17 @@ def _rule_pptx(path: Path, meta: dict, typst_bin: str, work_dir: Path) -> list[s
     return []
 
 
+def _rule_theme(path: Path, meta: dict) -> list[str]:
+    """Файл оформления, если он объявлен в template.json, читается и не врёт в цветах."""
+    if "theme" not in meta:
+        return []
+    try:
+        load_theme(path, meta)
+    except ThemeError as e:
+        return [f"theme: {e}"]
+    return []
+
+
 def check_template(path: Path, typst_bin: str, work_dir: Path, full: bool = True) -> Report:
     """Правила контракта для каталога шаблона; full=False — стартовый режим сервиса."""
     path, work_dir = Path(path), Path(work_dir)
@@ -424,6 +436,7 @@ def check_template(path: Path, typst_bin: str, work_dir: Path, full: bool = True
         return report
     declared, notes = _clamp_collect(meta.get("slots"), path.name)
     strict.extend(f"slots: {m}" for m in notes)
+    strict.extend(_rule_theme(path, meta))
     report.pptx = _rule_pptx(path, meta, typst_bin, work_dir)
     strict.extend(report.pptx)
     try:

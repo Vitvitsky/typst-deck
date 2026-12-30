@@ -22,6 +22,7 @@ from . import charts
 from .contract import SAMPLE_DECK, check_template
 from .render import inside_template, resolve_fonts
 from .slots import clamp
+from .theme import ThemeError, load_theme
 
 log = logging.getLogger(__name__)
 
@@ -144,6 +145,10 @@ class TemplateRegistry:
             charts.parse_rule(meta)
         except ValueError as e:  # PDF и PPTX оба читают правило сами и при поломке ставят столбцы вертикально
             self._warn(mp, f"{e} — столбцы всегда вертикальны")
+        try:
+            load_theme(path, meta)
+        except ThemeError as e:  # шаблон работает на своих константах; ссылки pptx.json на цвета не разрешатся
+            self._warn(mp, f"{e} — файл оформления не используется")
         name = meta.get("name") or ("Корпоративный" if tid == "default" else tid)
         return TemplateInfo(tid, name, meta.get("description", ""), path,
                             clamp(meta.get("slots"), tid), fonts, pptx)

@@ -14,6 +14,7 @@ from .client import LLM
 from .tools import ToolExecutor, tool_specs
 
 PROMPT = (Path(__file__).parent / "prompt.md").read_text()
+PROMPT_SKELETON = (Path(__file__).parent / "prompt_skeleton.md").read_text()
 log = logging.getLogger(__name__)
 
 
@@ -44,14 +45,17 @@ def _asset_list(assets: list[str]) -> str:
 
 
 def build_system_prompt(deck: Deck, assets: list[str], templates: list[dict] | None = None,
-                        slots: dict | None = None) -> str:
-    return (
+                        slots: dict | None = None, skeleton: bool = False) -> str:
+    prompt = (
         PROMPT
-        .replace("{{SCHEMA}}", json.dumps(apply_to_schema(slots or {}), ensure_ascii=False))
+        .replace("{{SCHEMA}}", json.dumps(apply_to_schema(slots or {}, skeleton=skeleton), ensure_ascii=False))
         .replace("{{ASSETS}}", _asset_list(assets))
         .replace("{{TEMPLATES}}", _template_list(templates))
         .replace("{{DECK_JSON}}", deck.model_dump_json(include={"title", "template", "slides"}))
     )
+    if skeleton:
+        prompt += "\n\n" + PROMPT_SKELETON
+    return prompt
 
 
 def _history_message(m: dict) -> dict:
@@ -75,19 +79,26 @@ async def run_agent(
     history: list[dict], assets: list[str], templates: list[dict] | None = None,
     limits: dict[str, tuple[dict, str]] | None = None,
     aliases: dict[str, str] | None = None,
-    max_iter: int = 12,
+    max_iter: int = 12, skeleton: bool = False, *, fill: bool = False,
 ) -> Outcome:
     """limits — id шаблона → (объявленная ёмкость слотов, имя шаблона) по всем шаблонам.
     aliases — старый id шаблона → действующий: set_template тоже принимает старый."""
     template_ids = [t["id"] for t in templates] if templates else None
     ex = ToolExecutor(deck, template_ids, limits=limits, aliases=aliases)
-    tools = tool_specs(template_ids)
+    tools = tool_specs(template_ids, skeleton=skeleton)
+    if fill:
+        tools = [t for t in tools if t["function"]["name"] in ("update_slide", "finish")]
+    allowed = {t["function"]["name"] for t in tools}
     # Схема промпта — из шаблона колоды на старте: промпт уже отправлен и посреди
     # прогона не меняется. О пределах шаблона, выбранного через set_template,
     # модель узнаёт из ERROR — там шаблон назван по имени.
     declared = (limits or {}).get(deck.template, ({}, ""))[0]
     messages: list[dict] = [{"role": "system",
-                             "content": build_system_prompt(deck, assets, templates, declared)}]
+                             "content": build_system_prompt(deck, assets, templates, declared, skeleton=skeleton)}]
+    if fill:
+        messages[0]["content"] += (
+            "\nПри наполнении доступны только update_slide и finish. Сохрани id, типы и порядок слайдов."
+        )
     messages += [_history_message(m) for m in history]
     messages.append({"role": "user", "content": _user_content(user_message, files)})
 
@@ -113,6 +124,8 @@ async def run_agent(
             for tc in c.tool_calls
         ]})
         for tc in c.tool_calls:
+            if fill and tc.name not in allowed:
+                raise ValueError("При наполнении разрешены только update_slide и finish. Изменения не сохранены.")
             messages.append({"role": "tool", "tool_call_id": tc.id, "content": ex.call(tc.name, tc.arguments)})
         if ex.finished:
             reply = ex.summary

@@ -1,0 +1,27 @@
+services:
+  app:
+    build: .
+    # В Dockerfile используется бинарник Typst для x86_64.
+    platform: linux/amd64
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${DECK_PORT:-8091}:8000"
+    environment:
+      TYPST_DECK_PUBLIC_BASE_URL: "http://127.0.0.1:${DECK_PORT:-8091}"
+      TYPST_DECK_TEMPLATES_DIR: "/app/templates:/corp"
+      NO_PROXY: "${DECK_NO_PROXY:-127.0.0.1,localhost}"
+    volumes:
+      - data:/data
+      - ./corp-templates:/corp:ro
+      # Приложение само читает .env, ключ не попадает в окружение Docker.
+      - type: bind
+        source: ./.env
+        target: /app/.env
+        read_only: true
+        bind:
+          create_host_path: false
+
+volumes:
+  data:
+    name: ${DECK_VOLUME_NAME:-typst-deck-data}
+    external: ${DECK_VOLUME_EXTERNAL:-false}

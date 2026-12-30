@@ -4,23 +4,25 @@
 сервисе.
 
 Для веб-интерфейса: `POST /api/uploads`, `GET /api/decks` (каталог), `POST /api/decks`
-(с полем `template`), `PATCH /api/decks/{id}` (название), `POST /api/decks/{id}/template`
+(`template`, `skeleton` — собрать сначала каркас), `PATCH /api/decks/{id}` (название), `POST /api/decks/{id}/template`
 (смена шаблона с откатом при ошибке рендера), `DELETE /api/decks/{id}` (в корзину
 `data/trash/`), `POST …/uploads` (материалы из чата), `GET /api/templates`,
 `GET /api/templates/{id}/preview/{n}.svg`, `GET /api/templates/{id}/schema` (схема слайда с пределами шаблона — по ней панель проверяет длины до отправки), `GET /api/history`,
 `GET /api/decks/{id}`, `…/slides/{n}.svg`, `…/deck.pdf`, `…/deck.pptx`, `…/positions`,
 `PATCH …/slides/{sid}`, `POST …/slides`, `DELETE …/slides/{sid}`,
 `POST …/slides/{sid}/move`, `POST …/assets`, `GET …/assets/{asset}` (картинка колоды; SVG — в песочнице), `GET …/versions`,
-`POST …/revert`, `POST …/messages`, `GET …/chat`, `GET /api/jobs/{id}`.
+`POST …/revert`, `POST …/messages`, `POST …/fill` (наполнить каркас), `GET …/chat`,
+`GET /api/jobs/{id}`.
 
 Для чат-бота (синхронные, ждут генерацию до `wait_seconds`):
 
 ```
-POST /api/agent/create_deck  {brief, files: [{name, content_base64}], template, wait_seconds}
+POST /api/agent/create_deck  {brief, files: [{name, content_base64}], template, skeleton, wait_seconds}
 POST /api/agent/revise_deck  {deck_id, request, wait_seconds}
+POST /api/agent/fill_deck    {deck_id, wait_seconds}
 POST /api/agent/render_deck  {deck: {title, slides}, template, files: [{name, content_base64}], deck_id?}
 GET  /api/agent/decks/{deck_id}
-→ {deck_id, status, pdf_url, pptx_url, edit_url, outline: [{n, type, title}], reply, last_error}
+→ {deck_id, status, pdf_url, pptx_url, edit_url, skeleton, placeholder_count, outline: [{n, type, title}], reply, last_error}
 ```
 
 Бот про слайды не знает: передаёт задание, получает PDF и ссылку
@@ -51,3 +53,22 @@ MCP-обёртка поверх этих вызовов — следующий �
 `pptx_url` — редактируемый PPTX на PowerPoint-мастере шаблона; `null`, если у
 шаблона мастера нет (`docs/template-contract.md`, раздел «PowerPoint-мастер»).
 Файл собирается на каждый запрос и колоду не меняет.
+
+## Каркас колоды
+
+`skeleton: true` в `POST /api/decks` или `POST /api/agent/create_deck` просит
+модель собрать структуру без содержания: слайд сохраняет задуманный тип, но
+данные, которых ещё нет, пусты (`labels: []`, `series: []`, `items: []`,
+`header: []`, `rows: []`, `images: []`, `image: ""`, `url: ""`,
+`blocks: []`, `bullets: []`, `text: ""`). У такого слайда в JSON стоит
+`"placeholder": true`; без флага пустые обязательные данные — ошибка, как
+раньше. Как только данных хватает, флаг снимается сам.
+
+Каркас — обычная колода с версиями и превью: шаблон рисует вместо пустых
+данных заглушку, PDF и правка работают, а PPTX до наполнения не отдаётся
+(409). `POST /api/decks/{id}/fill` и `POST /api/agent/fill_deck` отправляют
+агенту запрос на наполнение. Доступны только `update_slide` и `finish`.
+Если агент вызывает другой инструмент или меняет состав, порядок, id или типы
+слайдов, задача завершается со статусом `failed` без сохранения правок. `GET /api/decks/{id}`
+и агентский ответ содержат `skeleton` и `placeholder_count`; `pptx_url` у
+каркаса `null`.

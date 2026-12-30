@@ -36,6 +36,7 @@ async function refresh() {
   const info = await api(`api/decks/${deckId}`);
   state.info = info;
   renderTopbar();
+  renderSkeletonBar();
   if (info.status === "generating") {
     renderGenerating();
     if (!state.polling) pollUntilReady();
@@ -135,7 +136,34 @@ function renderTopbar() {
   // PPTX собирается из модели на лету и сборки не ждёт; есть только у шаблона с PowerPoint-мастером
   const pptx = $("pptx");
   pptx.href = `api/decks/${deckId}/deck.pptx`;
-  pptx.classList.toggle("hidden", !(state.info.template.pptx && state.info.slide_count > 0));
+  pptx.classList.toggle("hidden", !(state.info.template.pptx && state.info.slide_count > 0 && !state.info.skeleton));
+}
+
+function renderSkeletonBar() {
+  const bar = $("skeleton-bar");
+  const info = state.info;
+  const n = info ? info.placeholder_count || 0 : 0;
+  if (!info || !n || info.status === "generating") { bar.classList.add("hidden"); return; }
+  bar.replaceChildren(
+    el("span", {}, `Каркас: ${n} ${n === 1 ? "слайд" : n < 5 ? "слайда" : "слайдов"} ещё без данных. Проверьте структуру и наполните содержанием.`),
+    el("button", { type: "button", class: "primary", onclick: fillFromContext }, "Наполнить по контексту"));
+  bar.classList.remove("hidden");
+}
+
+async function fillFromContext() {
+  setLock(true, "Модель наполняет каркас…");
+  $("skeleton-bar").classList.add("hidden");
+  try {
+    const { job_id } = await api(`api/decks/${deckId}/fill`, { method: "POST" });
+    $("messages").append(el("div", { class: "msg pending" }, el("span", { class: "spinner" }), "Модель наполняет каркас…"));
+    $("messages").scrollTop = $("messages").scrollHeight;
+    await waitJob(job_id);
+    await Promise.all([refresh(), loadChat()]);
+  } catch (e) {
+    toast(errorText(e), { error: true });
+    setLock(false);
+    renderSkeletonBar();
+  }
 }
 
 $("tplname").addEventListener("change", (e) => changeTemplate(e.target.value));
@@ -314,7 +342,7 @@ async function applyResult(promise) {
   state.page = info.page || state.page;
   // без сборки зон нет: прежние вели бы на страницы, которых не видно
   state.positions = info.has_build ? await api(`api/decks/${deckId}/positions`) : [];
-  renderTopbar(); renderStage(); renderRail();
+  renderTopbar(); renderSkeletonBar(); renderStage(); renderRail();
   if (state.tab === "slide" && state.selected === sel) rerenderProps();
   return info;
 }
@@ -511,7 +539,7 @@ function renderProps(focus) {
   const ORDER = ["title", "subtitle", "text", "author", "department", "items", "bullets", "blocks",
     "left", "right", "header", "rows", "images", "kind", "labels", "series", "unit",
     "caption", "contact", "url", "poster", "video", "notes"];
-  const keys = Object.keys(slide).filter((k) => !["id", "type", "image", "image_size"].includes(k))
+  const keys = Object.keys(slide).filter((k) => !["id", "type", "image", "image_size", "placeholder"].includes(k))
     .sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b));
   const group = PANEL[slide.type] || [];
   let groupDone = false;
@@ -521,7 +549,15 @@ function renderProps(focus) {
       groupDone = true;
       const ed = compositeEditor(slide, editorCtx);
       form.append(el("div", { class: "f-group", "data-fields": group.join(" ") }, ed.node));
-      readers.push(async () => Object.assign(patch, changed(await ed.read(), slide)));
+      // Для правки заголовка каркаса не требуем заполнять нетронутый график или таблицу.
+      let touched = !slide.placeholder;
+      const touch = () => { touched = true; };
+      ed.node.addEventListener("input", touch);
+      ed.node.addEventListener("change", touch);
+      ed.node.addEventListener("click", (e) => { if (e.target.closest("button")) touch(); });
+      readers.push(async () => {
+        if (touched) Object.assign(patch, changed(await ed.read(), slide));
+      });
       continue;
     }
     const c = fieldControl(slide, k);
@@ -698,6 +734,7 @@ $("send").addEventListener("click", () => send());
 $("input").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
 $("input").addEventListener("input", (e) => { e.target.style.height = "auto"; e.target.style.height = `${Math.min(160, e.target.scrollHeight)}px`; });
 $("chips").replaceChildren(...CHIPS.map((t) => el("button", { class: "chip", type: "button", onclick: () => { $("input").value = t; $("input").focus(); } }, t)));
+$("chips").append(el("button", { class: "chip", type: "button", onclick: fillFromContext }, "Наполнить по контексту"));
 
 // вложения: картинка → ассет, документ → материалы
 $("attach-btn").addEventListener("click", () => $("attach").click());
