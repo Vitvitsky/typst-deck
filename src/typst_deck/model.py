@@ -105,6 +105,15 @@ class _Strict(BaseModel):
 class SlideBase(_Strict):
     id: str = Field(default_factory=lambda: new_id("s"))
     notes: str = ""
+    # Каркас: слайд сохраняет задуманный тип, но обязательные данные ещё пусты.
+    # Флаг снимается сам, как только данных хватает; без флага пустой слайд — ошибка.
+    placeholder: bool = False
+
+    def _settle(self, complete: bool, message: str) -> None:
+        if self.placeholder and complete:
+            self.placeholder = False
+        if not self.placeholder and not complete:
+            raise ValueError(f"{message} (или placeholder: true, если это каркас)")
 
 
 class Series(_Strict):
@@ -112,46 +121,49 @@ class Series(_Strict):
     values: list[float]
 
 
-def _same_length(labels: list, series: list[Series], kind: str) -> None:
-    """Общая проверка графика: значений столько же, сколько подписей; линии нужны две точки."""
+def _same_length(labels: list, series: list[Series]) -> None:
+    """Общая проверка графика: значений столько же, сколько подписей.
+
+    Минимум точек проверяет тип слайда: каркас может быть пустым, а полный
+    слайд без данных — ошибка.
+    """
     for s in series:
         if len(s.values) != len(labels):
             raise ValueError(f"серия «{s.name}»: {len(s.values)} значений при {len(labels)} подписях")
-    if kind == "line" and len(labels) < 2:
-        raise ValueError("линейному графику нужно минимум две точки")
 
 
 class Block(_Strict):
     heading: Heading = ""
-    text: Annotated[str, Field(min_length=1, max_length=300)]
+    text: Annotated[str, Field(max_length=300, json_schema_extra={"minLength": 1})]
 
 
 class Side(_Strict):
     heading: Heading = ""
-    bullets: list[Annotated[str, Field(min_length=1, max_length=120)]] = Field(min_length=1, max_length=5)
+    bullets: list[Annotated[str, Field(min_length=1, max_length=120)]] = Field(
+        max_length=5, json_schema_extra={"minItems": 1})
 
 
 class Metric(_Strict):
-    value: Annotated[str, Field(min_length=1, max_length=16)]
+    value: Annotated[str, Field(max_length=16, json_schema_extra={"minLength": 1})]
     label: Heading = ""
     delta: Annotated[str, Field(max_length=12)] = ""
 
 
 class Picture(_Strict):
-    image: Annotated[str, Field(min_length=1)]
+    image: Annotated[str, Field(max_length=ASSET_NAME_MAX, json_schema_extra={"minLength": 1})]
     caption: Short = ""
 
 
 class ChartSide(_Strict):
     caption: SideCaption = ""
     kind: ChartKind = "line"
-    labels: list[ChartLabel] = Field(min_length=1, max_length=12)
-    series: list[Series] = Field(min_length=1, max_length=3)
+    labels: list[ChartLabel] = Field(max_length=12, json_schema_extra={"minItems": 1})
+    series: list[Series] = Field(max_length=3, json_schema_extra={"minItems": 1})
     unit: Unit = ""
 
     @model_validator(mode="after")
     def _lengths(self):
-        _same_length(self.labels, self.series, self.kind)
+        _same_length(self.labels, self.series)
         return self
 
 
@@ -163,11 +175,21 @@ class TitleSlide(SlideBase):
     author: Title = ""
     department: Title = ""
 
+    @model_validator(mode="after")
+    def _finalize(self):
+        self.placeholder = False
+        return self
+
 
 class AgendaSlide(SlideBase):
     type: Literal["agenda"]
     title: Title = "Повестка"
-    items: list[Short] = Field(min_length=3, max_length=7)
+    items: list[Short] = Field(max_length=7, json_schema_extra={"minItems": 3})
+
+    @model_validator(mode="after")
+    def _complete(self):
+        self._settle(len(self.items) >= 3, "items: нужно минимум 3 пункта")
+        return self
 
 
 class SectionSlide(SlideBase):
@@ -175,18 +197,29 @@ class SectionSlide(SlideBase):
     title: Title
     subtitle: Title = ""
 
+    @model_validator(mode="after")
+    def _finalize(self):
+        self.placeholder = False
+        return self
+
 
 class TextSlide(SlideBase):
     type: Literal["text"]
     title: Title
-    bullets: list[Bullet] = Field(min_length=1, max_length=6)
+    bullets: list[Bullet] = Field(max_length=6, json_schema_extra={"minItems": 1})
+
+    @model_validator(mode="after")
+    def _complete(self):
+        self._settle(bool(self.bullets), "bullets: нужен хотя бы один тезис")
+        return self
 
 
 class ImageSlide(SlideBase):
     type: Literal["image"]
     title: Title
     bullets: list[Bullet] = Field(default_factory=list, max_length=6)
-    image: Annotated[str, Field(min_length=1)]  # без картинки бывает text, а не image
+    image: Annotated[str, Field(max_length=ASSET_NAME_MAX,
+                                json_schema_extra={"minLength": 1})]  # без картинки бывает text, а не image
     image_size: ImageSize = "medium"
     caption: Title = ""
 
@@ -207,11 +240,22 @@ class ImageSlide(SlideBase):
                     "Сократите тезисы или возьмите image_size «medium»")
         return self
 
+    @model_validator(mode="after")
+    def _complete(self):
+        self._settle(bool(self.image), "image: нужна картинка")
+        return self
+
 
 class ColumnsSlide(SlideBase):
     type: Literal["columns"]
     title: Title
-    blocks: list[Block] = Field(min_length=2, max_length=3)
+    blocks: list[Block] = Field(max_length=3, json_schema_extra={"minItems": 2})
+
+    @model_validator(mode="after")
+    def _complete(self):
+        self._settle(2 <= len(self.blocks) <= 3 and all(b.text for b in self.blocks),
+                     "blocks: нужно 2–3 блока с текстом")
+        return self
 
 
 class ComparisonSlide(SlideBase):
@@ -220,25 +264,39 @@ class ComparisonSlide(SlideBase):
     left: Side
     right: Side
 
+    @model_validator(mode="after")
+    def _complete(self):
+        self._settle(bool(self.left.bullets) and bool(self.right.bullets),
+                     "left/right: в каждой колонке нужен хотя бы один пункт")
+        return self
+
 
 class QuoteSlide(SlideBase):
     type: Literal["quote"]
-    text: Annotated[str, Field(min_length=1, max_length=300)]
+    text: Annotated[str, Field(max_length=300, json_schema_extra={"minLength": 1})]
     author: Annotated[str, Field(max_length=120)] = ""
+
+    @model_validator(mode="after")
+    def _complete(self):
+        self._settle(bool(self.text), "text: нужен текст цитаты")
+        return self
 
 
 class ChartSlide(SlideBase):
     type: Literal["chart"]
     title: Title
     kind: ChartKind = "line"
-    labels: list[ChartLabel] = Field(min_length=1, max_length=24)
-    series: list[Series] = Field(min_length=1, max_length=4)
+    labels: list[ChartLabel] = Field(max_length=24, json_schema_extra={"minItems": 1})
+    series: list[Series] = Field(max_length=4, json_schema_extra={"minItems": 1})
     unit: Unit = ""
     bullets: list[ChartBullet] = Field(default_factory=list, max_length=4)
 
     @model_validator(mode="after")
     def _lengths(self):
-        _same_length(self.labels, self.series, self.kind)
+        _same_length(self.labels, self.series)
+        complete = (bool(self.labels) and bool(self.series)
+                    and (self.kind != "line" or len(self.labels) >= 2))
+        self._settle(complete, "chart: нужны подписи и хотя бы один ряд, для линии — минимум две точки")
         return self
 
 
@@ -248,38 +306,62 @@ class DualChartSlide(SlideBase):
     left: ChartSide
     right: ChartSide
 
+    @model_validator(mode="after")
+    def _complete(self):
+        def ready(side):
+            return (bool(side.labels) and bool(side.series)
+                    and (side.kind != "line" or len(side.labels) >= 2))
+        self._settle(ready(self.left) and ready(self.right),
+                     "dual-chart: нужны подписи и хотя бы один ряд в каждой стороне, для линии — минимум две точки")
+        return self
+
 
 class MetricsSlide(SlideBase):
     type: Literal["metrics"]
     title: Title
-    items: list[Metric] = Field(min_length=2, max_length=4)
+    items: list[Metric] = Field(max_length=4, json_schema_extra={"minItems": 2})
+
+    @model_validator(mode="after")
+    def _complete(self):
+        self._settle(len(self.items) >= 2 and all(m.value for m in self.items),
+                     "items: нужно 2–4 показателя со значением")
+        return self
 
 
 class TableSlide(SlideBase):
     type: Literal["table"]
     title: Title
-    header: list[Annotated[str, Field(max_length=40)]] = Field(min_length=2, max_length=6)
-    rows: list[list[Cell]] = Field(min_length=1, max_length=8)
+    header: list[Annotated[str, Field(max_length=40)]] = Field(
+        max_length=6, json_schema_extra={"minItems": 2})
+    rows: list[list[Cell]] = Field(max_length=8, json_schema_extra={"minItems": 1})
 
     @model_validator(mode="after")
     def _rows(self):
         for i, row in enumerate(self.rows, 1):
             if len(row) != len(self.header):
                 raise ValueError(f"строка {i}: {len(row)} ячеек при {len(self.header)} колонках шапки")
+        self._settle(len(self.header) >= 2 and bool(self.rows),
+                     "table: нужны минимум две колонки в шапке и хотя бы одна строка")
         return self
 
 
 class GallerySlide(SlideBase):
     type: Literal["gallery"]
     title: Title
-    images: list[Picture] = Field(min_length=2, max_length=4)
+    images: list[Picture] = Field(max_length=4, json_schema_extra={"minItems": 2})
+
+    @model_validator(mode="after")
+    def _complete(self):
+        self._settle(len(self.images) >= 2 and all(p.image for p in self.images),
+                     "images: нужно минимум две картинки")
+        return self
 
 
 class VideoSlide(SlideBase):
     type: Literal["video"]
     title: Title
     # ссылка на ролик на внешней платформе (ADR 0022): в PDF и PPTX — обложка с этой ссылкой
-    url: Annotated[str, Field(min_length=1, max_length=URL_MAX)]
+    url: Annotated[str, Field(max_length=URL_MAX, json_schema_extra={"minLength": 1})]
     poster: Annotated[str, Field(max_length=ASSET_NAME_MAX)] = ""  # ассет-картинка обложки
     caption: Annotated[str, Field(max_length=120)] = ""
 
@@ -291,14 +373,16 @@ class VideoSlide(SlideBase):
     @model_validator(mode="after")
     def _link(self):
         """Ссылка уходит в PDF и PPTX живой ссылкой, поэтому схема проверяется здесь."""
-        if not self.url.lower().startswith(("http://", "https://")):
-            raise ValueError("url: ссылка должна начинаться с http:// или https://")
-        if not VIDEO_URL.match(self.url):
-            # пустышка «https://» дала бы мёртвую ссылку, а управляющий символ
-            # роняет экспорт PPTX (lxml не пишет его в XML); правило — как в editors.js
-            raise ValueError("url: нужна ссылка на ролик целиком, без пробелов")
+        if self.url:
+            if not self.url.lower().startswith(("http://", "https://")):
+                raise ValueError("url: ссылка должна начинаться с http:// или https://")
+            if not VIDEO_URL.match(self.url):
+                # пустышка «https://» дала бы мёртвую ссылку, а управляющий символ
+                # роняет экспорт PPTX (lxml не пишет его в XML); правило — как в editors.js
+                raise ValueError("url: нужна ссылка на ролик целиком, без пробелов")
         if self.poster and not self.poster.lower().endswith(POSTER_EXT):
             raise ValueError(f"poster: нужна картинка ({', '.join(POSTER_EXT)}), а не «{self.poster}»")
+        self._settle(bool(self.url), "url: нужна ссылка на ролик")
         return self
 
 
@@ -306,6 +390,11 @@ class FinalSlide(SlideBase):
     type: Literal["final"]
     title: Title = "Спасибо"
     contact: Title = ""
+
+    @model_validator(mode="after")
+    def _finalize(self):
+        self.placeholder = False
+        return self
 
 
 Slide = Annotated[
@@ -317,8 +406,29 @@ Slide = Annotated[
 SlideAdapter: TypeAdapter = TypeAdapter(Slide)
 
 
-def slide_schema() -> dict:
-    return SlideAdapter.json_schema()
+def slide_schema(skeleton: bool = False) -> dict:
+    """JSON Schema слайдов; в режиме каркаса без минимальных количеств.
+
+    Минимумы остаются в схеме полного слайда (по ним же сверяет тесты вёрстки),
+    а каркасу пустые обязательные данные разрешены — их проверяет валидатор
+    после разбора, с оговоркой placeholder.
+    """
+    schema = SlideAdapter.json_schema()
+    if not skeleton:
+        return schema
+
+    def strip(node):
+        if isinstance(node, dict):
+            node.pop("minItems", None)
+            node.pop("minLength", None)
+            for value in node.values():
+                strip(value)
+        elif isinstance(node, list):
+            for value in node:
+                strip(value)
+
+    strip(schema)
+    return schema
 
 
 class Deck(_Strict):

@@ -17,6 +17,7 @@ class CreateBody(BaseModel):
     brief: str = ""
     upload_ids: list[str] = []
     template: str = "default"
+    skeleton: bool = False
 
 
 class PatchBody(BaseModel):
@@ -56,7 +57,7 @@ async def create(body: CreateBody, s: DeckService = Depends(svc)):
             files.append(s.store.take_upload(uid))
         except KeyError:
             raise not_found(f"загрузка {uid}")
-    deck, job = s.new_deck_from_brief(body.brief, files, body.template)
+    deck, job = s.new_deck_from_brief(body.brief, files, body.template, skeleton=body.skeleton)
     return {"deck_id": deck.id, "job_id": job.id}
 
 
@@ -207,6 +208,11 @@ async def revert(deck_id: str, body: RevertBody, s: DeckService = Depends(svc)):
 @router.post("/{deck_id}/messages", status_code=202)
 async def message(deck_id: str, body: MessageBody, s: DeckService = Depends(svc)):
     return {"job_id": s.submit_message(deck_id, body.text).id}
+
+
+@router.post("/{deck_id}/fill", status_code=202)
+async def fill(deck_id: str, s: DeckService = Depends(svc)):
+    return {"job_id": s.submit_fill(deck_id).id}
 
 
 @router.get("/{deck_id}/chat")

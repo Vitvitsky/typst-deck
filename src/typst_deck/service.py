@@ -34,6 +34,17 @@ from .templates import SAMPLE_DECK, TemplateBroken, TemplateInfo, TemplateNotFou
 # (имя, байты, извлечённый текст или None для картинок)
 IngestedFile = tuple[str, bytes, str | None]
 
+# Сообщение кнопки «Наполнить по контексту»: агент заполняет пустые данные
+# каркаса, сохраняя структуру, порядок и типы слайдов.
+FILL_MESSAGE = (
+    "Наполни презентацию «{title}» содержанием из этого разговора и загруженных "
+    "пользователем материалов. Сохрани структуру, порядок и типы слайдов. "
+    "У слайдов с placeholder: true заполни обязательные поля реальными данными; "
+    "у остальных добавь конкретные цифры, факты и заметки для выступающего там, "
+    "где это подтверждают материалы. Не выдумывай числа, факты, источники и "
+    "ссылки; допущения помечай явно. Когда закончишь, вызови finish с коротким итогом."
+)
+
 log = logging.getLogger(__name__)
 
 
@@ -256,6 +267,7 @@ class DeckService:
 
     def deck_response(self, deck_id: str) -> dict:
         deck = self.load(deck_id)
+        placeholders = sum(1 for s in deck.slides if s.placeholder)
         active, last = self.jobs.active_for(deck_id), self.jobs.last_for(deck_id)
         status = "generating" if active else ("failed" if last and last.status == "failed" else "ready")
         build = self.store.deck_dir(deck_id) / "build"
@@ -281,9 +293,13 @@ class DeckService:
             "job": active.public() if active else None,
             "version": deck.version,
             "slide_count": len(deck.slides),
+            # каркас: у части слайдов ещё пустые обязательные данные; UI показывает
+            # кнопку «Наполнить по контексту», а PPTX до наполнения не отдаётся
+            "skeleton": placeholders > 0,
+            "placeholder_count": placeholders,
             "pdf_url": f"{base}/api/decks/{deck_id}/deck.pdf",
             # только у шаблона с PowerPoint-мастером; ключ есть всегда, чтобы схема не менялась
-            "pptx_url": f"{base}/api/decks/{deck_id}/deck.pptx" if has_pptx else None,
+            "pptx_url": f"{base}/api/decks/{deck_id}/deck.pptx" if has_pptx and not placeholders else None,
             "edit_url": f"{base}/d/{deck_id}",
             "warnings": warnings,
             "last_error": last.error if last else None,
@@ -333,6 +349,7 @@ class DeckService:
                 # колоды (метка, канон) меняет адрес, и браузер не держит старую год
                 "thumb": pages[0] if pages else None,
                 "pptx": pptx[d.template],
+                "skeleton": any(s.placeholder for s in d.slides),
             })
         return out, stale
 
@@ -370,6 +387,7 @@ class DeckService:
         return {
             "deck_id": deck_id, "status": r["status"], "pdf_url": r["pdf_url"],
             "pptx_url": r["pptx_url"], "edit_url": r["edit_url"],
+            "skeleton": r["skeleton"], "placeholder_count": r["placeholder_count"],
             "outline": self.outline(self.load(deck_id)),
             "reply": replies[-1]["content"] if replies else "",
             "last_error": r["last_error"],
@@ -519,6 +537,9 @@ class DeckService:
         t0 = time.perf_counter_ns()
         deck = self.load(deck_id)
         t = self.template(deck.template)  # сломанный или пропавший шаблон — 422 с причиной
+        if any(s.placeholder for s in deck.slides):
+            raise ApiError(409, "conflict",
+                           "в колоде есть незаполненные слайды каркаса: наполните колоду или скачайте PDF")
         if t.pptx is None:
             reason = self.templates.pptx_off.get(t.id)
             if reason:
@@ -658,7 +679,7 @@ class DeckService:
         return new
 
     def new_deck_from_brief(self, brief: str, files: list[IngestedFile], template: str = "default",
-                            via: str = "create") -> tuple[Deck, Job]:
+                            via: str = "create", skeleton: bool = False) -> tuple[Deck, Job]:
         self.require_llm()
         template = self.resolve_template(template, via)
         self.template_dir(template)
@@ -669,20 +690,26 @@ class DeckService:
                 self.store.add_asset(deck.id, name, data)
             self.store.add_upload(deck.id, name, data, text)
         job = self.jobs.create(deck.id)
-        self.jobs.start(job, lambda: self.generate(deck.id, brief, first=True))
+        self.jobs.start(job, lambda: self.generate(deck.id, brief, first=True, skeleton=skeleton))
         return deck, job
 
-    def submit_message(self, deck_id: str, text: str) -> Job:
+    def submit_message(self, deck_id: str, text: str, *, fill: bool = False) -> Job:
         self.require_llm()
         self.load(deck_id)
         try:
             job = self.jobs.create(deck_id)
         except JobConflict as e:
             raise ApiError(409, "conflict", str(e))
-        self.jobs.start(job, lambda: self.generate(deck_id, text, first=False))
+        self.jobs.start(job, lambda: self.generate(deck_id, text, first=False, fill=fill))
         return job
 
-    async def generate(self, deck_id: str, message: str, first: bool) -> int:
+    def submit_fill(self, deck_id: str) -> Job:
+        """Наполнение меняет только поля слайдов согласованной структуры."""
+        deck = self.load(deck_id)
+        return self.submit_message(deck_id, FILL_MESSAGE.format(title=deck.title), fill=True)
+
+    async def generate(self, deck_id: str, message: str, first: bool, skeleton: bool = False,
+                       *, fill: bool = False) -> int:
         llm = self.require_llm()
         job = self.jobs.active_for(deck_id)
         job_id = job.id if job else None
@@ -711,9 +738,13 @@ class DeckService:
                 limits = {t.id: (t.slots, t.name) for t in infos}
                 # колода могла остаться на старом id — пределы у него те же, что у нового
                 limits |= {old: limits[new] for old, new in self.templates.aliases.items() if new in limits}
+                # Агент меняет объект на месте, поэтому фиксируем структуру до вызова.
+                structure = [(s.id, s.type) for s in deck.slides] if fill else None
                 out = await run_agent(llm, deck, message, files, history, self.store.assets(deck_id),
                                       templates=[t.public() for t in infos], limits=limits,
-                                      aliases=self.templates.aliases)
+                                      aliases=self.templates.aliases, skeleton=skeleton, fill=fill)
+                if fill and [(s.id, s.type) for s in out.deck.slides] != structure:
+                    raise ValueError("Наполнение изменило структуру каркаса. Изменения не сохранены.")
                 if out.changed:
                     if job:
                         job.phase = "render"

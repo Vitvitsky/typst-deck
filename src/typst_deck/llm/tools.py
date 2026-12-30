@@ -15,9 +15,9 @@ def _fn(name: str, description: str, params: dict) -> dict:
     return {"type": "function", "function": {"name": name, "description": description, "parameters": params}}
 
 
-def tool_specs(template_ids: list[str] | None = None) -> list[dict]:
+def tool_specs(template_ids: list[str] | None = None, skeleton: bool = False) -> list[dict]:
     """Схемы инструментов в формате OpenAI function calling; set_template ограничен списком шаблонов, если он есть."""
-    schema = slide_schema()
+    schema = slide_schema(skeleton=skeleton)
     defs = schema.pop("$defs", {})
     defs["Slide"] = schema
     slide_ref = {"$ref": "#/$defs/Slide"}

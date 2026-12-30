@@ -1,0 +1,10 @@
+{
+  "colors": {
+    "paper": "#ffffff",
+    "ink": "#1f2a37",
+    "accent": "#3b6ea5",
+    "muted": "#6b7280",
+    "negative": "#c0392b",
+    "palette": ["#3b6ea5", "#e07a1f", "#2f9e6f", "#8e44ad"]
+  }
+}

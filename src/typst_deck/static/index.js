@@ -60,7 +60,8 @@ $("create").addEventListener("click", async () => {
     const ids = [];
     for (const f of picked) { $("status").textContent = `Загружаю ${f.name}…`; ids.push((await upload("api/uploads", f)).upload_id); }
     $("status").textContent = "Открываю…";
-    const { deck_id } = await api("api/decks", { json: { brief: $("brief").value, upload_ids: ids, template } });
+    const { deck_id } = await api("api/decks", { json: { brief: $("brief").value, upload_ids: ids, template,
+      skeleton: $("skeleton").checked } });
     location.href = `d/${deck_id}`;
   } catch (e) {
     $("error").textContent = e.message; $("status").textContent = ""; btn.disabled = false;

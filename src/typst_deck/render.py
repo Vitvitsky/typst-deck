@@ -288,7 +288,7 @@ def render_typ(deck: Deck, assets: set[str]) -> tuple[str, list[str]]:
                 pics.append(_dict({
                     "image": _image_field(sid, "images", pic.image),
                     "caption": _mark(sid, "images", pic.caption)}))
-            if not pics:
+            if not pics and not (s.placeholder and not s.images):
                 # Пропали все картинки — поле images осталось бы вовсе без маркера,
                 # и зона неклика­бельна: слайд чинится только через панель свойств.
                 # Высоту кадра задаёт шаблон своим боксом, здесь она нужна лишь

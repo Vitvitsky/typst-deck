@@ -20,6 +20,7 @@ class CreateIn(BaseModel):
     brief: str = ""
     files: list[FileIn] = []
     template: str = "default"
+    skeleton: bool = False
     wait_seconds: int = Field(default=180, ge=0, le=600)
 
 
@@ -36,6 +37,11 @@ class ReviseIn(BaseModel):
     wait_seconds: int = Field(default=180, ge=0, le=600)
 
 
+class FillIn(BaseModel):
+    deck_id: str
+    wait_seconds: int = Field(default=180, ge=0, le=600)
+
+
 @router.post("/create_deck")
 async def create_deck(body: CreateIn, s: DeckService = Depends(svc)):
     files = []
@@ -45,7 +51,8 @@ async def create_deck(body: CreateIn, s: DeckService = Depends(svc)):
         except (binascii.Error, ValueError):
             raise ApiError(422, "validation", f"файл {f.name}: содержимое не в base64")
         files.append(s.ingest_file(f.name, data))
-    deck, job = s.new_deck_from_brief(body.brief, files, body.template, via="agent.create")
+    deck, job = s.new_deck_from_brief(body.brief, files, body.template, via="agent.create",
+                                      skeleton=body.skeleton)
     await s.jobs.wait(job.id, body.wait_seconds)
     return s.agent_response(deck.id)
 
@@ -70,6 +77,13 @@ async def render_deck(body: RenderIn, s: DeckService = Depends(svc)):
 @router.post("/revise_deck")
 async def revise_deck(body: ReviseIn, s: DeckService = Depends(svc)):
     job = s.submit_message(body.deck_id, body.request)
+    await s.jobs.wait(job.id, body.wait_seconds)
+    return s.agent_response(body.deck_id)
+
+
+@router.post("/fill_deck")
+async def fill_deck(body: FillIn, s: DeckService = Depends(svc)):
+    job = s.submit_fill(body.deck_id)
     await s.jobs.wait(job.id, body.wait_seconds)
     return s.agent_response(body.deck_id)
 

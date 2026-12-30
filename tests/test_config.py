@@ -1,8 +1,15 @@
 import os
+from pathlib import Path
 
 import pytest
 
 from typst_deck.config import Settings, get_settings
+
+
+@pytest.fixture(autouse=True)
+def isolate_settings(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Локальный .env не должен влиять на тесты или попадать в отчёт pytest."""
+    monkeypatch.chdir(tmp_path)
 
 
 def test_defaults(monkeypatch):

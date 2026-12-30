@@ -189,13 +189,13 @@ def clamp(raw: object, where: str = "") -> dict:
     return out
 
 
-def apply_to_schema(declared: dict) -> dict:
+def apply_to_schema(declared: dict, skeleton: bool = False) -> dict:
     """Схема слайда, суженная объявлением шаблона: ровно её видит модель в промпте.
 
     Схема и проверка (check_slide) строятся из одного объявления, поэтому
     разъехаться не могут: модель не получит предел, которого не будет в проверке.
     """
-    schema = copy.deepcopy(SCHEMA)
+    schema = copy.deepcopy(slide_schema(skeleton=skeleton))
     defs = _by_type(schema)
     for stype, fields in declared.items():
         props = defs.get(stype, {}).get("properties", {})

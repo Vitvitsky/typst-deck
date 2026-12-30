@@ -35,6 +35,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from . import charts
 from .model import SLIDE_TYPES, Deck
 from .render import CompileError, inside_template, numeric_columns, rasterize_svg, trend_of
+from .theme import ThemeError, load_template_theme, resolve_tokens
 
 MM = 36000  # EMU в миллиметре
 EMU_PER_PT = 12700
@@ -222,6 +223,12 @@ def load_mapping(template_dir: Path, rel: object) -> Mapping:
         raise MappingError(f"pptx: нет файла {rel}") from None
     except (OSError, ValueError) as e:
         raise MappingError(f"{rel} не читается: {e}") from None
+    theme, theme_error = load_template_theme(template_dir)
+    try:
+        raw = resolve_tokens(raw, theme)
+    except ThemeError as e:
+        reason = f" ({theme_error})" if theme_error else ""
+        raise MappingError(f"{rel}: {e}{reason}") from None
     try:
         m = Mapping.model_validate(raw)
     except ValidationError as e:
